@@ -186,6 +186,42 @@
     for _, key in ipairs({ "SUPER_L", "SUPER_R" }) do
         hl.bind(key, closeSeqStop, { release = true, ignore_mods = true, transparent = true })
     end
+
+    --# SUPER as a chord must not also count as a SUPER tap.
+    --#
+    --# searchToggleRelease (top of this file) toggles the search/overview when
+    --# SUPER is released, but quickshell's GlobalShortcut.onReleased fires
+    --# whatever else was pressed in between, so SUPER+2 switched workspace and
+    --# then opened the overview on release. Upstream used to stop that with a
+    --# `catchall` bind in a submap that sent searchToggleReleaseInterrupt, and
+    --# lost it in the port to Lua (its commented-out attempt says it could not
+    --# get catchall to work with SUPER). Same interrupt here, sent from the key
+    --# event stream instead: any key pressed while SUPER_L/SUPER_R is down
+    --# cancels the pending tap, and the shell's own onReleased then swallows it.
+    --# A listener, not a bind, so it consumes nothing and shadows nothing.
+    --#
+    --# 133/134 are xkb keycodes (evdev 125/126 + 8) for Super_L/Super_R; the
+    --# event is (keycode, time_ms, state) with state 1 = down, 0 = up.
+    --# Ctrl pressed before SUPER needs nothing: "SUPER + SUPER_L" wants SUPER as
+    --# the exact modifier set, so that chord never matched the tap bind.
+    local superKeys = { [133] = true, [134] = true }
+    local superHeld = {}
+    hl.on("input.keyboard.key", function(keycode, _, state)
+        if superKeys[keycode] then
+            superHeld[keycode] = (state == 1) or nil
+        elseif state == 1 and next(superHeld) then
+            hl.dispatch(hl.dsp.global("quickshell:searchToggleReleaseInterrupt"))
+        end
+    end)
+
+    --# The same for the mouse, which the key event does not see: SUPER+scroll
+    --# (workspace switch) and SUPER+buttons. non_consuming so the existing
+    --# SUPER+mouse drag/resize/scratchpad/scroll binds still get the event.
+    for _, button in ipairs({ "mouse:272", "mouse:273", "mouse:274", "mouse:275",
+                              "mouse:276", "mouse:277", "mouse_up", "mouse_down" }) do
+        hl.bind("SUPER + " .. button, hl.dsp.global("quickshell:searchToggleReleaseInterrupt"),
+            { non_consuming = true })
+    end
     IIBINDS
   '';
 }
