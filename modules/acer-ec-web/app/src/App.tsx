@@ -104,6 +104,37 @@ export default function App() {
   const fan2Held = useRef(false);
   const touched = useRef(0);
 
+  // The panel slides sideways instead of scrolling down, so a plain mouse
+  // wheel (which only reports deltaY) has to be translated into a horizontal
+  // scroll or the columns past the screen edge are reachable only with
+  // shift+wheel or a trackpad. A card that is itself scrollable — a short
+  // window squeezes cards into their own scroll area — keeps the wheel until
+  // it hits the end, so neither scroll fights the other. Needs a non-passive
+  // listener: React's onWheel is passive and cannot preventDefault.
+  const gridRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = gridRef.current;
+    if (!el) return;
+    const onWheel = (e: WheelEvent) => {
+      if (e.ctrlKey || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+      if (el.scrollWidth <= el.clientWidth) return;
+      for (let n = e.target as HTMLElement | null; n && n !== el; n = n.parentElement) {
+        if (n.scrollHeight <= n.clientHeight + 1) continue;
+        const oy = getComputedStyle(n).overflowY;
+        if (oy !== "auto" && oy !== "scroll") continue;
+        const atTop = n.scrollTop <= 0;
+        const atEnd = n.scrollTop + n.clientHeight >= n.scrollHeight - 1;
+        if ((e.deltaY < 0 && !atTop) || (e.deltaY > 0 && !atEnd)) return;
+      }
+      // deltaMode: 0 pixels, 1 lines (Firefox wheels), 2 pages.
+      const unit = e.deltaMode === 1 ? 40 : e.deltaMode === 2 ? el.clientWidth : 1;
+      e.preventDefault();
+      el.scrollBy({ left: e.deltaY * unit });
+    };
+    el.addEventListener("wheel", onWheel, { passive: false });
+    return () => el.removeEventListener("wheel", onWheel);
+  }, []);
+
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
   const debounce = (key: string, ms: number, fn: () => void) => {
     clearTimeout(timers.current[key]);
@@ -278,178 +309,193 @@ export default function App() {
         </div>
       </header>
 
-      <div className="grid">
-        <section className="card">
-          <h2>Keyboard backlight</h2>
-          <KeyboardPreview
-            effect={effect}
-            baseHex={color}
-            brightness={maxBrightness ? brightness / maxBrightness : 0}
-            temp={temp}
-            onFrame={onFrame}
-          />
-          <Segmented
-            label="Lighting mode"
-            options={MODE_OPTIONS}
-            value={effect.mode}
-            accent={accent}
-            onChange={(mode) => postEffect({ mode })}
-          />
-          <p className="hint">{hint}</p>
+      {/* Sideways, column-first: the page never scrolls down. Each column
+          holds at most two cards, grouped by what they are for — controls,
+          monitoring, power — and sized so a pair fits one 1080p screen. What
+          does not fit the width slides off to the right. */}
+      <div className="grid" ref={gridRef}>
+        <div className="col">
+          <section className="card">
+            <h2>Keyboard backlight</h2>
+            <KeyboardPreview
+              effect={effect}
+              baseHex={color}
+              brightness={maxBrightness ? brightness / maxBrightness : 0}
+              temp={temp}
+              onFrame={onFrame}
+            />
+            <Segmented
+              label="Lighting mode"
+              options={MODE_OPTIONS}
+              value={effect.mode}
+              accent={accent}
+              onChange={(mode) => postEffect({ mode })}
+            />
+            <p className="hint">{hint}</p>
 
-          {showColor ? (
-            <div className="row">
-              <label htmlFor="color">Colour</label>
-              <input
-                type="color"
-                id="color"
-                value={color}
-                onChange={(e) => postColor(e.target.value)}
-              />
-              <span className="val">{status?.kbd.color || "—"}</span>
-            </div>
-          ) : null}
-
-          {effect.mode === "palette" ? (
-            <>
+            {showColor ? (
               <div className="row">
-                <label>Swatches</label>
-                <PaletteEditor
-                  colors={effect.palette}
-                  onChange={(palette) => postEffect({ palette }, 250)}
+                <label htmlFor="color">Colour</label>
+                <input
+                  type="color"
+                  id="color"
+                  value={color}
+                  onChange={(e) => postColor(e.target.value)}
                 />
+                <span className="val">{status?.kbd.color || "—"}</span>
               </div>
+            ) : null}
+
+            {effect.mode === "palette" ? (
+              <>
+                <div className="row">
+                  <label>Swatches</label>
+                  <PaletteEditor
+                    colors={effect.palette}
+                    onChange={(palette) => postEffect({ palette }, 250)}
+                  />
+                </div>
+                <div className="row">
+                  <label>Transition</label>
+                  <Segmented
+                    label="Transition"
+                    options={[
+                      { value: "smooth", label: "Cross-fade" },
+                      { value: "cut", label: "Hard cut" },
+                    ]}
+                    value={effect.smooth ? "smooth" : "cut"}
+                    accent={accent}
+                    onChange={(v) => postEffect({ smooth: v === "smooth" })}
+                  />
+                </div>
+              </>
+            ) : null}
+
+            {effect.mode === "reactive" ? (
               <div className="row">
-                <label>Transition</label>
-                <Segmented
-                  label="Transition"
-                  options={[
-                    { value: "smooth", label: "Cross-fade" },
-                    { value: "cut", label: "Hard cut" },
-                  ]}
-                  value={effect.smooth ? "smooth" : "cut"}
-                  accent={accent}
-                  onChange={(v) => postEffect({ smooth: v === "smooth" })}
+                <label>Range</label>
+                <div className="ramp">
+                  <span>{COOL_C}°C</span>
+                  <i />
+                  <span>{HOT_C}°C</span>
+                </div>
+              </div>
+            ) : null}
+
+            {showSpeed ? (
+              <div className="row">
+                <label htmlFor="speed">Speed</label>
+                <input
+                  type="range"
+                  id="speed"
+                  min={0.1}
+                  max={5}
+                  step={0.1}
+                  value={effect.speed}
+                  onChange={(e) => postEffect({ speed: Number(e.target.value) }, 150)}
                 />
+                <span className="val">{effect.speed.toFixed(1)}×</span>
               </div>
-            </>
-          ) : null}
+            ) : null}
 
-          {effect.mode === "reactive" ? (
             <div className="row">
-              <label>Range</label>
-              <div className="ramp">
-                <span>{COOL_C}°C</span>
-                <i />
-                <span>{HOT_C}°C</span>
-              </div>
-            </div>
-          ) : null}
-
-          {showSpeed ? (
-            <div className="row">
-              <label htmlFor="speed">Speed</label>
+              <label htmlFor="bright">
+                {effect.mode === "breathing" ? "Peak" : "Brightness"}
+              </label>
               <input
                 type="range"
-                id="speed"
-                min={0.1}
-                max={5}
-                step={0.1}
-                value={effect.speed}
-                onChange={(e) => postEffect({ speed: Number(e.target.value) }, 150)}
+                id="bright"
+                min={0}
+                max={maxBrightness}
+                value={brightness}
+                onPointerDown={() => (brightHeld.current = true)}
+                onPointerUp={() => (brightHeld.current = false)}
+                onFocus={() => (brightHeld.current = true)}
+                onBlur={() => (brightHeld.current = false)}
+                onChange={(e) => postBrightness(Number(e.target.value))}
               />
-              <span className="val">{effect.speed.toFixed(1)}×</span>
+              <span className="val">
+                {brightness} / {maxBrightness}
+              </span>
             </div>
-          ) : null}
+          </section>
 
-          <div className="row">
-            <label htmlFor="bright">
-              {effect.mode === "breathing" ? "Peak" : "Brightness"}
-            </label>
-            <input
-              type="range"
-              id="bright"
-              min={0}
-              max={maxBrightness}
-              value={brightness}
-              onPointerDown={() => (brightHeld.current = true)}
-              onPointerUp={() => (brightHeld.current = false)}
-              onFocus={() => (brightHeld.current = true)}
-              onBlur={() => (brightHeld.current = false)}
-              onChange={(e) => postBrightness(Number(e.target.value))}
-            />
-            <span className="val">
-              {brightness} / {maxBrightness}
-            </span>
-          </div>
-        </section>
+          <section className="card">
+            <h2>Fans</h2>
+            <div className="rotors">
+              <FanRotor
+                label="CPU"
+                rpm={rpm1}
+                duty={num(fan?.fan1.duty ?? null)}
+                accent={accent}
+              />
+              <FanRotor
+                label="GPU"
+                rpm={rpm2}
+                duty={num(fan?.fan2.duty ?? null)}
+                accent={accent}
+              />
+            </div>
 
-        <section className="card">
-          <h2>Fans</h2>
-          <div className="rotors">
-            <FanRotor
-              label="CPU"
-              rpm={rpm1}
-              duty={num(fan?.fan1.duty ?? null)}
+            <Segmented
+              label="Fan profile"
+              options={PROFILES}
+              value={fan?.profile}
               accent={accent}
+              onChange={postProfile}
             />
-            <FanRotor
-              label="GPU"
-              rpm={rpm2}
-              duty={num(fan?.fan2.duty ?? null)}
-              accent={accent}
-            />
-          </div>
+            <p className="hint">
+              CPU duty is driven by the profile — only the GPU fan takes a
+              manual duty here.
+            </p>
 
-          <Segmented
-            label="Fan profile"
-            options={PROFILES}
-            value={fan?.profile}
+            <div className="row">
+              <label htmlFor="fan2">GPU duty</label>
+              <input
+                type="range"
+                id="fan2"
+                min={0}
+                max={255}
+                value={fan2Duty}
+                onPointerDown={() => (fan2Held.current = true)}
+                onPointerUp={() => (fan2Held.current = false)}
+                onFocus={() => (fan2Held.current = true)}
+                onBlur={() => (fan2Held.current = false)}
+                onChange={(e) => postFan2(Number(e.target.value))}
+              />
+              <span className="val">{Math.round((fan2Duty / 255) * 100)}%</span>
+              <button type="button" className="ghost" onClick={postAuto}>
+                auto
+              </button>
+            </div>
+          </section>
+        </div>
+
+        <div className="col">
+          <SystemCard
+            metrics={metrics}
+            cpuHistory={cpuHistory}
             accent={accent}
-            onChange={postProfile}
+            onGpuMode={onGpuMode}
           />
-          <p className="hint">
-            CPU duty is driven by the profile — only the GPU fan takes a
-            manual duty here.
-          </p>
-
-          <div className="row">
-            <label htmlFor="fan2">GPU duty</label>
-            <input
-              type="range"
-              id="fan2"
-              min={0}
-              max={255}
-              value={fan2Duty}
-              onPointerDown={() => (fan2Held.current = true)}
-              onPointerUp={() => (fan2Held.current = false)}
-              onFocus={() => (fan2Held.current = true)}
-              onBlur={() => (fan2Held.current = false)}
-              onChange={(e) => postFan2(Number(e.target.value))}
-            />
-            <span className="val">{Math.round((fan2Duty / 255) * 100)}%</span>
-            <button type="button" className="ghost" onClick={postAuto}>
-              auto
-            </button>
-          </div>
-
-          <div className="tempbox">
-            <div className="tempbox__head">
-              <span className="k">EC temperature</span>
-              <span className="v">{temp != null ? `${temp.toFixed(0)} °C` : "—"}</span>
+          {/* Was the foot of the Fans card. On its own it is short enough to
+              sit under System, which is what lets Fans pair with Keyboard. */}
+          <section className="card">
+            <h2>EC temperature</h2>
+            <div className="tempbox tempbox--solo">
+              <div className="tempbox__head">
+                <span className="k">Now</span>
+                <span className="v">{temp != null ? `${temp.toFixed(0)} °C` : "—"}</span>
+              </div>
+              <Sparkline values={history} min={35} max={95} accent={accent} />
             </div>
-            <Sparkline values={history} min={35} max={95} accent={accent} />
-          </div>
-        </section>
+          </section>
+        </div>
 
-        <SystemCard
-          metrics={metrics}
-          cpuHistory={cpuHistory}
-          accent={accent}
-          onGpuMode={onGpuMode}
-        />
-        <BatteryCard battery={bat} rateHistory={rateHistory} accent={accent} />
-        <AppsCard apps={metrics?.apps} ready={!!metrics?.ready} accent={accent} />
+        <div className="col">
+          <BatteryCard battery={bat} rateHistory={rateHistory} accent={accent} />
+          <AppsCard apps={metrics?.apps} ready={!!metrics?.ready} accent={accent} />
+        </div>
       </div>
 
       {error ? <div className="err">{error}</div> : null}

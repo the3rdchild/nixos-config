@@ -113,11 +113,25 @@ body {
    so the gradient is painted straight onto the body and nothing animates
    behind the cards.
  * ------------------------------------------------------------------ */
+/* The page is exactly one screen tall and never scrolls down: the header
+   takes what it needs and .grid (below) takes the rest, sliding sideways
+   when the columns outrun the width. */
+html,
+body {
+  height: 100%;
+  overflow: hidden;
+}
+
 .page {
+  --gutter: 24px;
+  /* 430px is the narrowest a column stays comfortable at, and what lets two
+     fit side by side in a half-width tiled window; wide screens get more. */
+  --col-w: clamp(430px, 25vw, 500px);
   position: relative;
-  max-width: 1060px;
-  margin: 0 auto;
-  padding: 40px 20px 72px;
+  display: flex;
+  flex-direction: column;
+  height: 100dvh;
+  padding: 26px var(--gutter) 0;
 }
 
 /* ------------------------------------------------------------------ *
@@ -128,7 +142,8 @@ body {
   align-items: center;
   justify-content: space-between;
   gap: 16px;
-  margin-bottom: 26px;
+  margin-bottom: 18px;
+  flex: none;
 }
 
 .brand {
@@ -210,11 +225,41 @@ body {
 /* ------------------------------------------------------------------ *
    Cards
  * ------------------------------------------------------------------ */
+/* The sliding track. Full-bleed (it cancels the page gutter and puts it back
+   as padding) so cards slide under the screen edge instead of being cut off
+   at an invisible line, and so there is room inside the scroller for the card
+   shadows, which an overflow container would otherwise clip. */
 .grid {
-  display: grid;
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
   gap: 18px;
-  grid-template-columns: repeat(auto-fit, minmax(380px, 1fr));
-  align-items: start;
+  margin: 0 calc(var(--gutter) * -1);
+  padding: 4px var(--gutter) 34px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  /* "safe" centres a short row (a wide screen showing every column) but falls
+     back to start-aligned the moment it overflows, so the first column is
+     never cut off the left edge. */
+  justify-content: safe center;
+  scroll-snap-type: x proximity;
+  scroll-padding-inline: var(--gutter);
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-8) transparent;
+}
+
+/* One column holds at most two cards. They keep their natural height; only a
+   window too short for the pair makes them shrink and scroll inside
+   themselves (see .card below) rather than push the page taller. */
+.col {
+  flex: 0 0 var(--col-w);
+  width: var(--col-w);
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  scroll-snap-align: start;
 }
 
 .card {
@@ -225,6 +270,17 @@ body {
   /* No backdrop-filter. It existed to blur a live shader; over a static
      gradient it is a full-card GPU pass every frame for nothing. */
   box-shadow: var(--shadow-card), var(--shadow-inset);
+}
+
+/* Natural height when the column has room; shrink and scroll inside the card
+   when it does not. The wheel handler in App.tsx lets this scroll first. */
+.col > .card {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--surface-8) transparent;
 }
 
 .card h2 {
@@ -256,10 +312,21 @@ body {
   line-height: 1.5;
 }
 
+/* A toast, not a row: a line under the grid would take height off the
+   columns, which are sized to fit the screen exactly. */
 .err {
+  position: fixed;
+  left: var(--gutter, 24px);
+  bottom: 12px;
+  max-width: calc(100vw - 2 * var(--gutter, 24px));
+  z-index: 10;
   color: #e06c75;
   font-size: 13px;
-  margin-top: 18px;
+  padding: 8px 14px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, #e06c75 40%, transparent);
+  background: var(--glass);
+  box-shadow: var(--shadow-chip);
 }
 
 /* ------------------------------------------------------------------ *
@@ -597,6 +664,14 @@ input[type="color"] {
   margin-top: 20px;
   padding-top: 16px;
   border-top: 1px solid var(--line);
+}
+
+/* The EC temperature card has its own heading, so the box inside it drops
+   the rule and spacing that used to separate it from the Fans card above. */
+.tempbox--solo {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .tempbox__head {
@@ -1020,6 +1095,46 @@ input[type="color"] {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* Phone width: one column fills the screen and each swipe lands on the next
+   one, so it behaves like pages rather than a strip you have to aim. */
+@media (max-width: 520px) {
+  .page {
+    --gutter: 14px;
+    --col-w: calc(100vw - 2 * var(--gutter));
+  }
+
+  .grid {
+    scroll-snap-type: x mandatory;
+  }
+
+  /* Brand and the four header readings no longer fit one line: let the
+     readings drop under the name rather than break "acer-ec" in two. */
+  .head {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .brand h1,
+  .head__stat {
+    white-space: nowrap;
+  }
+
+  /* Two cards would each get half of a phone's height and end up scrolling
+     inside themselves, so on a phone the column wrapper steps aside and every
+     card is its own page. */
+  .col {
+    display: contents;
+  }
+
+  .col > .card {
+    flex: 0 0 var(--col-w);
+    width: var(--col-w);
+    max-height: 100%;
+    align-self: flex-start;
+    scroll-snap-align: start;
+  }
 }
 
 @media (max-width: 460px) {
