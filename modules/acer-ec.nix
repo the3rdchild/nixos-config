@@ -28,7 +28,7 @@ let
   # null leaves the EC's current colour alone (the driver skips its colour
   # command entirely while multi_intensity is 0 0 0), which is the old
   # brightness-only behaviour.
-  kbdColour = "0 0 255";
+  kbdColour = "153 193 241";
 
   # brightnessctl has no toggle; -s saves the current level, -r restores it.
   acer-kbd-toggle = pkgs.writeShellScriptBin "acer-kbd-toggle" ''

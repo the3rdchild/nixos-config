@@ -251,7 +251,7 @@ let
         "mode": "static",
         "speed": 1.0,
         "smooth": True,
-        "color": [0, 0, 255],
+        "color": [153, 193, 241],
         "palette": [[255, 40, 40], [40, 120, 255], [180, 40, 255]],
         "brightness": 255,
     }

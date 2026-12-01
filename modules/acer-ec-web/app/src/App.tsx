@@ -70,7 +70,7 @@ export default function App() {
   // Local copies of the controls. Polling refreshes them from the server,
   // except while a control is being held (focused) or was touched in the
   // last moment — see `settled` below.
-  const [color, setColor] = useState("#0000ff");
+  const [color, setColor] = useState("#99c1f1");
   const [brightness, setBrightness] = useState(0);
   const [fan2Duty, setFan2Duty] = useState(0);
   const [effect, setEffect] = useState<Effect>(DEFAULT_EFFECT);

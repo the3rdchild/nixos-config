@@ -26,7 +26,7 @@ colour is declared in Nix, not in EC state:
 
 ```nix
 # modules/acer-ec.nix
-kbdColour = "0 0 255";   # "R G B", or null to leave the EC's colour alone
+kbdColour = "153 193 241";   # "R G B", or null to leave the EC's colour alone
 ```
 
 ---
@@ -149,7 +149,7 @@ otherwise.
 
 ```
 ACTION=="add", SUBSYSTEM=="leds", KERNEL=="acer_ec::kbd_backlight", \
-  ATTR{multi_intensity}="0 0 255", \
+  ATTR{multi_intensity}="153 193 241", \
   RUN+="… chgrp video …/multi_intensity", \
   RUN+="… chmod g+w …/multi_intensity", \
   …
