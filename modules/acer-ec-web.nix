@@ -60,7 +60,7 @@ let
   # it is "off" after every boot. "on" keeps it awake from boot on (battery
   # cost); "auto" is the NixOS behaviour. The panel's dGPU switch changes it
   # at run time only; this is the value after a reboot.
-  dgpuBootMode = "on";
+  dgpuBootMode = "auto";
 
   # "PCI:1:0:0" (decimal bus:device:function, as hardware.nvidia.prime wants
   # it) -> "0000:01:00.0" (the lowercase hex address sysfs uses). null when
