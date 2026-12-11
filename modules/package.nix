@@ -57,14 +57,21 @@
     obs-studio
     # VS Code's agent host runs the bundled Copilot runtime
     # (resources/app/node_modules.asar.unpacked/@github/copilot-sdk-*/…/
-    # copilot-runtime). nixpkgs patchelf's that binary onto the Nix glibc with a
-    # fixed RUNPATH built from runtimeDependencies, so nix-ld (and with it
-    # NIX_LD_LIBRARY_PATH) never applies to it, and NixOS has no
-    # /etc/ld.so.cache. It dlopen()s libssl.so.3 to parse proxy TLS
-    # configuration; with openssl missing from that RUNPATH every request fails
-    # ("native OpenSSL certificate parsing unavailable ... install libssl.so.3"),
-    # which is what broke BYOK model listing (the localhost:4322 adapter models).
-    # Adding it here puts openssl on the RUNPATH of every ELF in the package.
+    # copilot-runtime). nixpkgs patchelf's it onto the Nix glibc with a fixed
+    # RUNPATH, so nix-ld (and with it NIX_LD_LIBRARY_PATH) never applies, and
+    # NixOS has no /etc/ld.so.cache. The tiny copilot-runtime executable
+    # dlopen()s ./runtime.node, and *runtime.node* dlopen()s libssl.so.3 to
+    # parse proxy TLS configuration. glibc resolves that against the RUNPATH of
+    # the calling object (runtime.node), not the executable's. Without openssl
+    # there, every request fails ("native OpenSSL certificate parsing
+    # unavailable ... install libssl.so.3" / "Unable to load your
+    # organization's managed settings"), which breaks the BYOK chat and model
+    # listing (the localhost:4322 adapter models).
+    #
+    # appendRunpaths, not runtimeDependencies: autoPatchelf adds
+    # runtimeDependencies to dynamic *executables* only, so runtime.node (a
+    # shared object) never got it; appendRunpaths goes on every patched ELF,
+    # .so/.node included (nixpkgs already uses it for webkitgtk the same way).
     # Not LD_LIBRARY_PATH: that would leak into every child process (git, ssh,
     # terminal tools) and override their own openssl.
     #
@@ -72,7 +79,7 @@
     # so the bare attribute resolves to the `bin` output, which has no lib/ —
     # the RUNPATH would gain an entry that holds nothing.
     (vscode.overrideAttrs (old: {
-      runtimeDependencies = (old.runtimeDependencies or [ ]) ++ [ openssl.out ];
+      appendRunpaths = (old.appendRunpaths or [ ]) ++ [ "${openssl.out}/lib" ];
     }))
     # onboard
     dbeaver-bin
