@@ -47,11 +47,25 @@
 #     power/control, "on" or "auto". Group video gets write on that file only.
 #   - Every POST must come from this page: Host and Origin are checked and the
 #     body must be application/json (see ALLOWED_HOSTS in the server).
+#   - The Remote Desk switch (POST /api/remote-desk) creates or removes ONE
+#     file, tunnel.enabled, in a root:video setgid directory (remote-desk.nix).
+#     A user unit watches that directory and starts/stops the Cloudflare
+#     tunnel. This service gets no say over systemd and no way to run a
+#     command: the file's contents are never read by anything. Reading the
+#     tunnel's state is two loopback GETs (cloudflared /ready, the gateway).
 { config, lib, pkgs, ... }:
 
 let
   # Bind address. 127.0.0.1 on purpose — see the security note above.
   port = 8077;
+
+  # Remote Desk (./remote-desk.nix) — the panel's tunnel switch. null/false
+  # when that module is not in the tree, which turns the card and the
+  # endpoint off. `locked` is services.remoteDesk.tunnel.enable: the tunnel
+  # is then forced on by the configuration and the switch only reports.
+  rd = config.services.remoteDesk or null;
+  rdOn = rd != null && rd.enable;
+  py = b: if b then "True" else "False";
 
   # What the NVIDIA dGPU's runtime power control is set to at boot. NixOS's
   # own fine-grained power management writes "auto" every time the driver
@@ -120,6 +134,7 @@ let
     import subprocess
     import threading
     import time
+    import urllib.request
     from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 
     PORT = ${toString port}
@@ -134,6 +149,19 @@ let
     ALLOWED_ORIGINS = tuple("http://" + h for h in ALLOWED_HOSTS)
     LED = "/sys/class/leds/acer_ec::kbd_backlight"
     FAN = "/sys/kernel/acer_fanctl"
+
+    # Remote Desk tunnel switch (remote-desk.nix). The flag file is the whole
+    # contract: present = "keep the tunnel up", absent = "keep it down".
+    RD_ENABLED = ${py rdOn}
+    RD_LOCKED = ${py (rdOn && rd.tunnel.enable)}
+    RD_DIR = "${if rdOn then rd.tunnel.controlDir else "/nonexistent"}"
+    RD_FLAG = RD_DIR + "/tunnel.enabled"
+    RD_HOSTNAME = "${if rdOn then rd.publicHostname else ""}"
+    # cloudflared answers 200 here only while it holds a connection to
+    # Cloudflare's edge, 503 otherwise — so this is "is it really online",
+    # not "is the process alive".
+    RD_READY_URL = "http://127.0.0.1:${if rdOn then toString rd.tunnel.metricsPort else "0"}/ready"
+    RD_GATEWAY_URL = "http://127.0.0.1:${if rdOn then toString rd.port else "0"}/login"
 
     # The built frontend (index.html + assets), produced by buildNpmPackage
     # above. The server only reads from here.
@@ -1040,6 +1068,32 @@ let
     # types and path-traversal protection come for free, and unknown
     # non-API paths get its plain 404. The /api branch below is carved
     # out first so API errors stay JSON.
+    # Loopback-only HTTP probe: True on a 200. No proxies, short timeout — a
+    # refused connection on loopback is instant, and this runs on every poll.
+    _direct = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+    def probe(url):
+        try:
+            with _direct.open(url, timeout=0.4) as r:
+                return r.status == 200
+        except Exception:
+            return False
+
+    def remote_desk():
+        if not RD_ENABLED:
+            return {"available": False}
+        return {
+            "available": True,
+            # Locked: forced on by services.remoteDesk.tunnel.enable.
+            "locked": RD_LOCKED,
+            # What the switch says (persisted as the flag file).
+            "wanted": RD_LOCKED or os.path.exists(RD_FLAG),
+            # What is actually happening right now.
+            "tunnel": probe(RD_READY_URL),
+            "gateway": probe(RD_GATEWAY_URL),
+            "hostname": RD_HOSTNAME,
+        }
+
     class Handler(SimpleHTTPRequestHandler):
         def __init__(self, *args, **kwargs):
             super().__init__(*args, directory=STATIC, **kwargs)
@@ -1058,6 +1112,8 @@ let
             elif self.path == "/api/metrics":
                 metrics_touch()
                 self.send_json(200, metrics())
+            elif self.path == "/api/remote-desk":
+                self.send_json(200, remote_desk())
             elif self.path.startswith("/api/") or self.path == "/api":
                 self.send_json(404, {"error": "not found"})
             else:
@@ -1106,8 +1162,38 @@ let
                 self.set_fan(req)
             elif path == "/api/gpu":
                 return self.set_gpu(req)
+            elif path == "/api/remote-desk":
+                return self.set_remote_desk(req)
             else:
                 raise ValueError("not found")
+
+        def set_remote_desk(self, req):
+            # Create or remove the flag; the user manager does the rest (see
+            # remote-desk.nix). Nothing here runs a command or reads the file
+            # back as input — it only exists or it does not.
+            if not RD_ENABLED:
+                raise ValueError("Remote Desk is not configured on this system")
+            if RD_LOCKED:
+                raise ValueError("locked on by services.remoteDesk.tunnel.enable in the NixOS configuration")
+            enabled = req.get("enabled") if isinstance(req, dict) else None
+            if not isinstance(enabled, bool):
+                raise ValueError("enabled must be true or false")
+            if enabled:
+                if not os.path.exists(RD_FLAG):
+                    write(RD_FLAG, "on\n")
+            else:
+                try:
+                    os.remove(RD_FLAG)
+                except FileNotFoundError:
+                    pass
+            # Touch the directory even when the flag did not change: asking
+            # for OFF while a hand-started tunnel is up would otherwise be a
+            # silent no-op, because nothing would have happened for the
+            # watcher to see.
+            poke = RD_DIR + "/.poke"
+            write(poke, "")
+            os.remove(poke)
+            return {"remote_desk": remote_desk()}
 
         def set_gpu(self, req):
             # The dGPU's runtime power policy. "on" keeps it awake (D0) and
@@ -1296,6 +1382,13 @@ in
       # AF_UNIX is here for nvidia-smi, which talks to the driver over a
       # local socket. AF_INET is the listener. Nothing needs anything else.
       RestrictAddressFamilies = [ "AF_INET" "AF_UNIX" ];
+    } // lib.optionalAttrs rdOn {
+      # The Remote Desk switch's one writable place. DynamicUser makes the rest
+      # of the filesystem read-only, so this has to be named, and it has to
+      # exist before the sandbox is built — hence the privileged ("+")
+      # ExecStartPre rather than relying on tmpfiles having run first.
+      ReadWritePaths = [ rd.tunnel.controlDir ];
+      ExecStartPre = "+${pkgs.coreutils}/bin/install -d -m 2775 -o root -g video ${rd.tunnel.controlDir}";
     };
   };
 }

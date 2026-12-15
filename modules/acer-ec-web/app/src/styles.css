@@ -1170,3 +1170,33 @@ input[type="color"] {
 .dgpu-switch {
   margin: 0.5rem 0 1rem;
 }
+
+/* Remote Desk card: the pill is the fact, the segmented row is the wish.
+   A switch and its explanation must never be clipped, so unlike the other
+   cards this one does not shrink when the column is short (see .col > .card);
+   the lists around it give way instead. */
+.col > .card.rd-card {
+  flex-shrink: 0;
+}
+
+.pill.is-warn {
+  color: #f5c76b;
+  border-color: rgba(245, 199, 107, 0.35);
+  background: rgba(245, 199, 107, 0.08);
+}
+
+.rd-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 0.25rem 0 0.75rem;
+}
+
+.rd-switch {
+  margin: 0 0 0.5rem;
+}
+
+.rd-switch.is-disabled {
+  opacity: 0.55;
+  pointer-events: none;
+}

@@ -12,6 +12,7 @@ import {
   type ThemeMode,
 } from "./theme";
 import { AppsCard } from "./components/AppsCard";
+import { RemoteDeskCard } from "./components/RemoteDeskCard";
 import { BatteryCard } from "./components/BatteryCard";
 import { FanRotor } from "./components/FanRotor";
 import { KeyboardPreview } from "./components/KeyboardPreview";
@@ -494,6 +495,7 @@ export default function App() {
 
         <div className="col">
           <BatteryCard battery={bat} rateHistory={rateHistory} accent={accent} />
+          <RemoteDeskCard accent={accent} onError={fail} />
           <AppsCard apps={metrics?.apps} ready={!!metrics?.ready} accent={accent} />
         </div>
       </div>

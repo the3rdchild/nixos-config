@@ -28,5 +28,9 @@
     ./mousekeys.nix
     ./acer-ec-web.nix
     ./hotspot.nix
+    ./remote-desk.nix
   ];
+
+  # Kontrol desktop dari browser Android (lihat ./remote-desk.nix).
+  services.remoteDesk.enable = true;
 }

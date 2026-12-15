@@ -65,6 +65,24 @@ export type GpuMode = "on" | "auto";
 export const setGpuMode = (mode: GpuMode) =>
   api<{ ok: boolean; dgpu_control: string | null }>("/api/gpu", { mode });
 
+/**
+ * Remote Desk's public tunnel. `wanted` is the switch (persisted as a flag file
+ * on the server); `tunnel` and `gateway` are what is actually happening: the
+ * Cloudflare tunnel is connected, and the login gateway answers on loopback.
+ */
+export interface RemoteDesk {
+  available: boolean;
+  /** Forced on by the NixOS configuration; the switch only reports. */
+  locked?: boolean;
+  wanted?: boolean;
+  tunnel?: boolean;
+  gateway?: boolean;
+  hostname?: string;
+}
+export const getRemoteDesk = () => api<RemoteDesk>("/api/remote-desk");
+export const setRemoteDesk = (enabled: boolean) =>
+  api<{ ok: boolean; remote_desk: RemoteDesk }>("/api/remote-desk", { enabled });
+
 /** "r g b" (sysfs multi_intensity) → "#rrggbb" for <input type=color>. */
 export function toHex(c: string): string {
   return (
