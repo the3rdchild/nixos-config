@@ -152,8 +152,11 @@ in
       Group = "users";
       KillMode = "process";
       ExecStart = "${mtp-automount}/bin/mtp-automount";
-      Restart = "on-failure";
-      RestartSec = "5";
+      # NO Restart=: with the phone locked / on "Charging only", every attempt
+      # opens an MTP session, MIUI re-enumerates USB, and Android re-shows the
+      # "Use USB for?" prompt — an endless loop (78+ restarts, a USB reset
+      # every ~3s). The script already retries internally; switching the phone
+      # to File transfer re-enumerates it, and the udev add rule restarts us.
     };
   };
 
