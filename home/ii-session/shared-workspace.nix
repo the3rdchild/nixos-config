@@ -57,5 +57,9 @@
     sed -i 's|hl.dispatch(hl.dsp.focus({ workspace = workspace_in_group(i) }))|focus_workspace(workspace_in_group(i))|' \
       $out/.config/hypr/hyprland/keybinds.lua
     [ "$(grep -cF 'focus_workspace(workspace_in_group(i))' $out/.config/hypr/hyprland/keybinds.lua)" = "3" ] || exit 1
+
+    # The bar's active number, after a switch Hyprland sends no event for.
+    insert_after $qs/services/HyprlandData.qml '    property var layers: ({})' \
+      ${pkgs.writeText "ii-shared-workspace-refresh.qml" (builtins.readFile ./files/shared-workspace-refresh.qml)} '    '
   '';
 }
