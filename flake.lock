@@ -3,18 +3,18 @@
     "dots-hyprland": {
       "flake": false,
       "locked": {
-        "lastModified": 1791686915,
-        "narHash": "sha256-kfEDg0jGfQibLGARY+EvBFLsWj5H7F984dPDm4bGeVs=",
+        "lastModified": 1796554577,
+        "narHash": "sha256-ChdFh2FaLUeMCAyUVfPSJGaUrGWFhyWCivVG6/nz2Cc=",
         "ref": "main",
-        "rev": "2f2a376fdb2ad738bf55f693dd0b474b64bb0ab8",
-        "revCount": 6333,
+        "rev": "cbd6bd02f80547431d0e68b095f1d3ae4aeab201",
+        "revCount": 6344,
         "submodules": true,
         "type": "git",
         "url": "https://github.com/end-4/dots-hyprland"
       },
       "original": {
         "ref": "main",
-        "rev": "2f2a376fdb2ad738bf55f693dd0b474b64bb0ab8",
+        "rev": "cbd6bd02f80547431d0e68b095f1d3ae4aeab201",
         "submodules": true,
         "type": "git",
         "url": "https://github.com/end-4/dots-hyprland"
@@ -23,17 +23,17 @@
     "end4-pc": {
       "flake": false,
       "locked": {
-        "lastModified": 1792628851,
-        "narHash": "sha256-IfiHzJLR3XSVsFfkpF0aBh7Li40MsYkEtfCrFLUtwFw=",
+        "lastModified": 1795655446,
+        "narHash": "sha256-TTSZdnzDIVp1KeYiG2S6++JKqsRBcG+veggzKhPz0vo=",
         "owner": "pctrade",
         "repo": "end4-pC",
-        "rev": "abde3ab4d8e388280b0837879fd25e1f4a794297",
+        "rev": "fdbcc083bc524ee8ec14251916740892ec7676c5",
         "type": "github"
       },
       "original": {
         "owner": "pctrade",
         "repo": "end4-pC",
-        "rev": "abde3ab4d8e388280b0837879fd25e1f4a794297",
+        "rev": "fdbcc083bc524ee8ec14251916740892ec7676c5",
         "type": "github"
       }
     },

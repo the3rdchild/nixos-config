@@ -48,6 +48,20 @@
   });
 
   patch = ''
+    # A SUPER tap opens the search through the shell's global shortcut, not
+    # through upstream's `qs ipc call search toggle` on release: only the
+    # shortcut can be cancelled by the interrupt at the end of this patch,
+    # which also covers SUPER+scroll, SUPER+buttons and unbound keys.
+    substituteInPlace $out/.config/hypr/hyprland/keybinds.lua \
+      --replace-fail 'local searchToggle = hl.dsp.exec_cmd(qsIpcCall .. " search toggle || pkill fuzzel || fuzzel")
+    hl.bind("SUPER + SUPER_L", searchToggle,
+        { release = true, description = "Shell: Toggle search" })
+    hl.bind("SUPER + SUPER_R", searchToggle, { release = true })' \
+    'hl.bind("SUPER + SUPER_L", hl.dsp.global("quickshell:searchToggleRelease"), { description = "Shell: Toggle search" })
+    hl.bind("SUPER + SUPER_R", hl.dsp.global("quickshell:searchToggleRelease"))
+    hl.bind("SUPER + SUPER_L", hl.dsp.exec_cmd(qsIsAlive .. " || pkill fuzzel || fuzzel"))
+    hl.bind("SUPER + SUPER_R", hl.dsp.exec_cmd(qsIsAlive .. " || pkill fuzzel || fuzzel"))'
+
     # ── SUPER+I opens Settings in whichever shell is running.
     #
     # end4-pC's Settings is an overlay panel reached over IPC

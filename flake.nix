@@ -66,7 +66,7 @@
     # branch, and the rev below is what Reference/dots-hyprland has checked
     # out, so the tree on disk is the tree that gets built.
     dots-hyprland = {
-      url = "git+https://github.com/end-4/dots-hyprland?ref=main&rev=2f2a376fdb2ad738bf55f693dd0b474b64bb0ab8&submodules=1";
+      url = "git+https://github.com/end-4/dots-hyprland?ref=main&rev=cbd6bd02f80547431d0e68b095f1d3ae4aeab201&submodules=1";
       flake = false;
     };
 
@@ -80,7 +80,7 @@
     #
     # No tags at all upstream, so a rev is the only thing to pin to.
     end4-pc = {
-      url = "github:pctrade/end4-pC/abde3ab4d8e388280b0837879fd25e1f4a794297";
+      url = "github:pctrade/end4-pC/fdbcc083bc524ee8ec14251916740892ec7676c5";
       flake = false;
     };
 

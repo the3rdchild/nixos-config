@@ -64,6 +64,7 @@
   outputHeal = import ./output-heal.nix args;
   sharedWorkspace = import ./shared-workspace.nix args;
   workspaceOwner = import ./workspace-owner.nix args;
+  themingDefaults = import ./theming-defaults.nix args;
   lightDark = import ./light-dark.nix (args // { inherit (video) videoFrame; });
   video = import ./video-wallpaper.nix args;
   barIslands = import ./bar-islands.nix args;
@@ -88,6 +89,7 @@
       outputHeal
       sharedWorkspace
       workspaceOwner
+      themingDefaults
       lightDark
       video
       barIslands
