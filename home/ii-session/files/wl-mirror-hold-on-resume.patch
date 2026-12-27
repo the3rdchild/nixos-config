@@ -1,0 +1,54 @@
+A window shown again after being hidden first draws the capture that was in
+flight when it went away: here, the panel just after it left workspace 1. That
+is a blink of the wrong picture every time the copy comes back.
+
+shared-workspace.lua also stops the process (SIGSTOP) for a moment while hiding
+it, which without the event.c part would make it exit.
+
+--- a/src/event.c
++++ b/src/event.c
+@@ -93,7 +93,8 @@
+     timeout_handler = min_timeout(ctx);
+     timeout_ms = timeout_handler == NULL ? -1 : timeout_handler->timeout_ms;
+ 
+-    while ((num_events = epoll_wait(ctx->event.pollfd, events, MAX_EVENTS, timeout_ms)) != -1 && !ctx->wl.closing) {
++    // EINTR is what a stop and continue looks like, not a reason to quit
++    while (((num_events = epoll_wait(ctx->event.pollfd, events, MAX_EVENTS, timeout_ms)) != -1 || errno == EINTR) && !ctx->wl.closing) {
+         for (int i = 0; i < num_events; i++) {
+             event_handler_t * handler = (event_handler_t *)events[i].data.ptr;
+             handler->on_event(ctx, events[i].events);
+--- a/src/mirror.c
++++ b/src/mirror.c
+@@ -1,4 +1,5 @@
+ #define _GNU_SOURCE
++#include <time.h>
+ #include <stdio.h>
+ #include <stdlib.h>
+ #include <string.h>
+@@ -48,7 +49,25 @@
+     // - screencapture events from backend
+     wl_display_roundtrip(ctx->wl.display);
+ 
+-    wlm_egl_draw_frame(ctx);
++    // no frame callbacks arrive while the window is hidden: a gap means it is
++    // back, and what the capture holds dates from when it was hidden. Leave the
++    // last drawn picture up until a new capture has had time to come in.
++    // (Own clock, not msec: a callback can also be late because we were stopped.)
++    static int64_t last_ms = 0;
++    static int hold_frames = 0;
++    struct timespec now;
++    clock_gettime(CLOCK_MONOTONIC, &now);
++    int64_t now_ms = (int64_t)now.tv_sec * 1000 + now.tv_nsec / 1000000;
++    if (last_ms != 0 && now_ms - last_ms > 100) hold_frames = 4;
++    last_ms = now_ms;
++
++    if (hold_frames > 0) {
++        hold_frames--;
++        wl_surface_damage_buffer(ctx->wl.surface, 0, 0, 1, 1);
++        wl_surface_commit(ctx->wl.surface);
++    } else {
++        wlm_egl_draw_frame(ctx);
++    }
+ 
+     (void)frame_callback;
+     (void)msec;
