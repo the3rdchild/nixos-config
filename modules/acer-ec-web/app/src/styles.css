@@ -42,6 +42,9 @@
 
   --chip-bg: #14161f;
   --hub-fill: #0b0d15;
+  --tone-ok: #6ee7a8;
+  --tone-warn: #f5c76b;
+  --tone-crit: #f28b94;
 }
 
 :root[data-theme="light"] {
@@ -85,6 +88,9 @@
 
   --chip-bg: #ffffff;
   --hub-fill: #ffffff;
+  --tone-ok: #137a4b;
+  --tone-warn: #9a5b00;
+  --tone-crit: #b92b37;
 }
 
 * {
@@ -178,9 +184,9 @@ body {
 }
 
 .pill.is-ok {
-  color: #6ee7a8;
-  border-color: rgba(110, 231, 168, 0.35);
-  background: rgba(110, 231, 168, 0.08);
+  color: var(--tone-ok);
+  border-color: color-mix(in srgb, var(--tone-ok) 38%, transparent);
+  background: color-mix(in srgb, var(--tone-ok) 10%, transparent);
 }
 
 .head__side {
@@ -1161,7 +1167,9 @@ input[type="color"] {
   .cores__bar,
   .rail__fill,
   .batt__fill,
-  .apps__bar i {
+  .apps__bar i,
+  .vol__arc,
+  .net-prog i {
     transition: none;
   }
 }
@@ -1171,32 +1179,494 @@ input[type="color"] {
   margin: 0.5rem 0 1rem;
 }
 
-/* Remote Desk card: the pill is the fact, the segmented row is the wish.
-   A switch and its explanation must never be clipped, so unlike the other
-   cards this one does not shrink when the column is short (see .col > .card);
-   the lists around it give way instead. */
+/* Remote Desk card: the pill sits inline with the heading to keep the card
+   compact above Storage. A switch and its explanation must never be clipped,
+   so unlike the other cards this one does not shrink when the column is short. */
 .col > .card.rd-card {
   flex-shrink: 0;
+  padding: 18px 22px;
 }
 
 .pill.is-warn {
-  color: #f5c76b;
-  border-color: rgba(245, 199, 107, 0.35);
-  background: rgba(245, 199, 107, 0.08);
+  color: var(--tone-warn);
+  border-color: color-mix(in srgb, var(--tone-warn) 38%, transparent);
+  background: color-mix(in srgb, var(--tone-warn) 10%, transparent);
 }
 
-.rd-row {
+.rd-head {
   display: flex;
+  align-items: center;
+  justify-content: space-between;
   flex-wrap: wrap;
-  gap: 8px;
-  margin: 0.25rem 0 0.75rem;
+  gap: 8px 10px;
+  margin-bottom: 12px;
+}
+
+.rd-head h2 {
+  margin: 0;
+}
+
+.rd-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
 }
 
 .rd-switch {
-  margin: 0 0 0.5rem;
+  margin: 0;
+}
+
+.rd-card .hint {
+  margin-top: 8px;
 }
 
 .rd-switch.is-disabled {
   opacity: 0.55;
   pointer-events: none;
+}
+
+/* ------------------------------------------------------------------ *
+   Storage (per physical disk + 360° volume rings)
+ * ------------------------------------------------------------------ */
+.disks {
+  display: grid;
+  gap: 16px;
+}
+
+.disk + .disk {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}
+
+.disk__head {
+  display: grid;
+  gap: 4px;
+  margin-bottom: 12px;
+}
+
+.disk__title-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.disk__name-wrap {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.disk__model {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.disk__bus {
+  flex: none;
+  padding: 2px 7px;
+  font-size: 10px;
+}
+
+.disk__cap {
+  flex: none;
+  font-size: 12px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.disk__io-row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.disk__dev {
+  opacity: 0.8;
+}
+
+.disk__io {
+  opacity: 0.78;
+  transition: color 0.2s, opacity 0.2s;
+}
+
+.disk__io-row.is-busy .disk__io {
+  color: var(--ink);
+  opacity: 1;
+}
+
+.disk__vols {
+  display: grid;
+  gap: 12px;
+}
+
+.vol {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: var(--surface-2);
+  border: 1px solid var(--hairline);
+}
+
+.vol__dial {
+  position: relative;
+  flex: 0 0 60px;
+  width: 60px;
+  height: 60px;
+}
+
+.vol__dial svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.vol__track {
+  fill: none;
+  stroke: var(--surface-7);
+  stroke-width: 4.5;
+}
+
+.vol__arc {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 4.5;
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 4px color-mix(in srgb, currentColor 50%, transparent));
+  transition: stroke-dasharray 0.5s ease, stroke 0.25s linear;
+}
+
+.vol__pct {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.vol__pct small {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--ink-dim);
+  margin-left: 1px;
+}
+
+.vol__body {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 3px;
+}
+
+.vol__top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.vol__title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.vol__title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.vol__fs {
+  flex: none;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-1);
+}
+
+.vol__free {
+  flex: none;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.vol__free.is-warn {
+  color: var(--tone-warn);
+}
+
+.vol__free.is-crit {
+  color: var(--tone-crit);
+}
+
+.vol__nums {
+  font-size: 12px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.vol__sub {
+  font-size: 11px;
+  color: var(--ink-dim);
+  opacity: 0.82;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* ------------------------------------------------------------------ *
+   Network (live In/Out dual-sparkline + Cloudflare speed tester)
+   Compact padding so Remote Desk + Storage + Network fit one 1080p column.
+ * ------------------------------------------------------------------ */
+.col > .card.storage-card {
+  padding: 18px 22px;
+}
+
+.col > .card.storage-card h2 {
+  margin-bottom: 14px;
+}
+
+.col > .card.net-card {
+  flex-shrink: 0;
+  padding: 18px 22px;
+}
+
+.net-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 10px;
+  flex-wrap: wrap;
+  margin-bottom: 11px;
+}
+
+.net-head__left {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  min-width: 0;
+}
+
+.net-head h2 {
+  margin: 0;
+}
+
+.net-btn {
+  padding: 4px 12px;
+  font-size: 11.5px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.net-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.net-rates {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+}
+
+.net-rate {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.net-swatch {
+  flex: none;
+  width: 10px;
+  height: 2.5px;
+  border-radius: 2px;
+}
+
+.net-swatch--out {
+  height: 0;
+  border-top: 2px dashed var(--ink-dim);
+}
+
+.net-rate__k {
+  font-size: 11px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-dim);
+}
+
+.net-rate__v {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.net-ceil {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--ink-dim);
+  opacity: 0.82;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.net-spark {
+  height: 38px;
+}
+
+.net-spark.spark--empty {
+  height: 38px;
+}
+
+.spark__line--out {
+  stroke: var(--ink-dim);
+  stroke-width: 1.35;
+  stroke-dasharray: 4 3;
+  opacity: 0.85;
+}
+
+.net-tester {
+  margin-top: 12px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+  display: grid;
+  gap: 4px;
+}
+
+.net-tester__main {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.net-results {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.net-hero {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.net-hero__num {
+  font-size: 24px;
+  font-weight: 700;
+  line-height: 1;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.net-hero__unit {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-dim);
+}
+
+.net-up-res {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.net-up-res strong {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.net-up-res small {
+  font-size: 11.5px;
+  color: var(--ink-dim);
+}
+
+.net-colo {
+  align-self: center;
+}
+
+.net-tester__tag,
+.net-totals {
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.net-idle__title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.net-tester__sub {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: var(--ink-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.net-tester__sub .is-warn {
+  color: var(--tone-warn);
+}
+
+.net-tester__sub.is-crit {
+  color: var(--tone-crit);
+}
+
+.net-prog {
+  margin-top: 4px;
+  height: 3px;
+  border-radius: 999px;
+  background: var(--surface-6);
+  overflow: hidden;
+}
+
+.net-prog i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: currentColor;
+  box-shadow: 0 0 8px currentColor;
+  transition: width 0.16s linear;
 }

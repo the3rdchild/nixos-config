@@ -67,6 +67,12 @@ let
   rdOn = rd != null && rd.enable;
   py = b: if b then "True" else "False";
 
+  # Desktop users whose /run/media/<user> mount tree udisks2 owns. Pre-creating
+  # that directory as 0750 root:root with a group-video r-x ACL lets this
+  # DynamicUser service statvfs auto-mounted USB drives without relaxing
+  # ProtectHome, and udisks2's add_acl() preserves existing ACL entries.
+  normalUsers = lib.attrNames (lib.filterAttrs (_: u: u.isNormalUser) config.users.users);
+
   # What the NVIDIA dGPU's runtime power control is set to at boot. NixOS's
   # own fine-grained power management writes "auto" every time the driver
   # binds (see hardware.nvidia.powerManagement.finegrained in graphics.nix),
@@ -481,6 +487,7 @@ let
 
     SAMPLE = 1.0        # seconds between base samples
     PROC_EVERY = 2      # base ticks between /proc/<pid> sweeps
+    DISK_EVERY = 2      # base ticks between mount/statvfs sweeps
     GPU_EVERY = 5       # base ticks between nvidia-smi runs
     IDLE_AFTER = 15.0   # stop sampling this long after the last request
     TOP_N = 8           # programs reported
@@ -910,6 +917,357 @@ let
         rows.sort(key=lambda r: (r["watts"] or 0.0, r["cpu"]), reverse=True)
         return rows[:TOP_N]
 
+    MIN_VOL_BYTES = 2 * 1024 ** 3
+    BUS_ORDER = {"NVMe": 0, "SATA": 1, "HDD": 2, "SD": 3, "USB": 4}
+
+    def udev_unescape(s):
+        out = bytearray()
+        i = 0
+        n = len(s)
+        while i < n:
+            if s[i] == "\\" and i + 3 < n and s[i + 1] == "x":
+                try:
+                    out.append(int(s[i + 2:i + 4], 16))
+                    i += 4
+                    continue
+                except ValueError:
+                    pass
+            out.extend(s[i].encode("utf-8"))
+            i += 1
+        return out.decode("utf-8", "replace").strip()
+
+    def udev_props(dev_id):
+        # /run/udev/data/b<maj>:<min> is world-readable and carries the real
+        # drive model behind USB-SATA bridges (where sysfs device/model just
+        # says "USB3.0") plus filesystem labels and underlying FS types.
+        if not dev_id:
+            return {}
+        out = {}
+        try:
+            with open("/run/udev/data/b" + dev_id) as f:
+                for line in f:
+                    if line.startswith("E:"):
+                        k, _, v = line[2:].strip().partition("=")
+                        out[k] = v
+        except OSError:
+            pass
+        return out
+
+    def mount_unescape(s):
+        return (s.replace("\\040", " ")
+                 .replace("\\011", "\t")
+                 .replace("\\012", "\n")
+                 .replace("\\134", "\\"))
+
+    def disk_temp(dev):
+        # Passive sysfs hwmon read only (nvme / drivetemp). Never smartctl:
+        # apart from needing root, an ATA SMART query spins up a sleeping disk.
+        paths = (glob.glob("/sys/block/" + dev + "/device/hwmon*/temp1_input") +
+                 glob.glob("/sys/block/" + dev + "/device/hwmon/hwmon*/temp1_input"))
+        for p in paths:
+            v = read_int(p)
+            if v is not None:
+                return round(v / 1000.0, 1)
+        return None
+
+    def diskstats():
+        # Kernel sector counters are always 512-byte units regardless of the
+        # drive's logical block size (Documentation/admin-guide/iostats.rst),
+        # and reading /proc/diskstats never touches the hardware.
+        out = {}
+        try:
+            with open("/proc/diskstats") as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) >= 10:
+                        out[p[2]] = (int(p[5]) * 512, int(p[9]) * 512)
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def storage_disks():
+        disks = {}
+        dev_to_disk = {}
+        kname_to_disk = {}
+        for b in sorted(glob.glob("/sys/block/*")):
+            name = os.path.basename(b)
+            if name.startswith(("loop", "zram", "ram")):
+                continue
+            real = os.path.realpath(b)
+            if real.startswith("/sys/devices/virtual/"):
+                continue
+            sectors = read_int(b + "/size") or 0
+            if sectors <= 0:
+                continue
+            dev_id = read(b + "/dev") or ""
+            props = udev_props(dev_id)
+            model = None
+            if props.get("ID_MODEL_ENC"):
+                model = udev_unescape(props["ID_MODEL_ENC"])
+            elif props.get("ID_MODEL"):
+                model = props["ID_MODEL"].replace("_", " ").strip()
+            if not model:
+                model = read(b + "/device/model")
+            if name.startswith("nvme") or "/nvme/" in real:
+                bus = "NVMe"
+            elif "/usb" in real or props.get("ID_USB_DRIVER") or props.get("ID_BUS") == "usb":
+                bus = "USB"
+            elif name.startswith("mmcblk") or "/mmc" in real:
+                bus = "SD"
+            elif read_int(b + "/queue/rotational") == 1:
+                bus = "HDD"
+            else:
+                bus = "SATA"
+            disks[name] = {
+                "dev": name,
+                "model": model or None,
+                "bus": bus,
+                "size": sectors * 512,
+                "volumes": [],
+            }
+            kname_to_disk[name] = name
+            if dev_id:
+                dev_to_disk[dev_id] = name
+            for p in glob.glob(b + "/" + name + "*"):
+                if os.path.exists(p + "/partition"):
+                    pname = os.path.basename(p)
+                    pdev_id = read(p + "/dev") or ""
+                    kname_to_disk[pname] = name
+                    if pdev_id:
+                        dev_to_disk[pdev_id] = name
+
+        # Map dm-crypt / LVM / mdraid virtual block devices back to the
+        # physical disk behind them when one exists.
+        for v in glob.glob("/sys/block/dm-*") + glob.glob("/sys/block/md*"):
+            try:
+                slaves = os.listdir(v + "/slaves")
+            except OSError:
+                continue
+            for s in slaves:
+                if s in kname_to_disk:
+                    vname = os.path.basename(v)
+                    vdev_id = read(v + "/dev") or ""
+                    kname_to_disk[vname] = kname_to_disk[s]
+                    if vdev_id:
+                        dev_to_disk[vdev_id] = kname_to_disk[s]
+                    break
+
+        # /proc/self/mountinfo carries both major:minor and the mount root, so
+        # bind mounts (like /nix/store -> /nix/store on the root ext4) rank
+        # behind the real filesystem root ("/") and never double-count.
+        # Non-block mounts (tmpfs, MTP FUSE at /mnt/phone, efivarfs) drop out
+        # automatically because their major:minor belongs to no /sys/block disk.
+        mounts = {}
+        try:
+            with open("/proc/self/mountinfo") as f:
+                for line in f:
+                    left, sep, right = line.partition(" - ")
+                    if not sep:
+                        continue
+                    lf = left.split()
+                    rf = right.split()
+                    if len(lf) < 5 or len(rf) < 2:
+                        continue
+                    dev_id = lf[2]
+                    root = mount_unescape(lf[3])
+                    mp = mount_unescape(lf[4])
+                    fstype = rf[0]
+                    src = mount_unescape(rf[1])
+                    if mp == "/boot" or mp.startswith(("/boot/", "/efi", "/recovery", "/nix/")):
+                        continue
+                    kname = ""
+                    if src.startswith("/dev/"):
+                        kname = os.path.basename(os.path.realpath(src))
+                    disk = dev_to_disk.get(dev_id) or kname_to_disk.get(kname)
+                    if not disk:
+                        continue
+                    key = dev_id or kname
+                    rank = (0 if root == "/" else 1, len(mp), mp)
+                    prev = mounts.get(key)
+                    if prev is None or rank < prev[0]:
+                        mounts[key] = (rank, disk, kname or src, dev_id, mp, fstype)
+        except OSError:
+            pass
+
+        for _, disk, kname, dev_id, mp, fstype in mounts.values():
+            try:
+                st = os.statvfs(mp)
+            except OSError:
+                continue
+            total = st.f_frsize * st.f_blocks
+            if total < MIN_VOL_BYTES:
+                continue
+            free = st.f_frsize * st.f_bfree
+            avail = st.f_frsize * st.f_bavail
+            used = max(0, total - free)
+            # POSIX df share: counts ext4's root-only reserve out of the pool
+            # an unprivileged user can actually fill before ENOSPC.
+            denom = used + avail
+            usage = round(clamp(used / denom, 0.0, 1.0), 4) if denom > 0 else 0.0
+            pprops = udev_props(dev_id)
+            label = None
+            if pprops.get("ID_FS_LABEL_ENC"):
+                label = udev_unescape(pprops["ID_FS_LABEL_ENC"])
+            elif pprops.get("ID_FS_LABEL"):
+                label = pprops["ID_FS_LABEL"]
+            if fstype == "fuseblk":
+                ufs = pprops.get("ID_FS_TYPE")
+                fstype = "ntfs-3g" if ufs == "ntfs" else (ufs or "fuseblk")
+            disks[disk]["volumes"].append({
+                "dev": kname,
+                "mount": mp,
+                "label": label or None,
+                "fstype": fstype,
+                "total": total,
+                "used": used,
+                "avail": avail,
+                "usage": usage,
+            })
+
+        out = []
+        for d in disks.values():
+            if not d["volumes"]:
+                continue
+            d["volumes"].sort(key=lambda v: (0 if v["mount"] == "/" else 1, v["mount"]))
+            out.append(d)
+        out.sort(key=lambda d: (
+            0 if any(v["mount"] == "/" for v in d["volumes"]) else 1,
+            BUS_ORDER.get(d["bus"], 9),
+            d["dev"],
+        ))
+        return out
+
+    def net_dev():
+        # Byte counters per interface. Measuring the active physical uplink
+        # rather than summing every row avoids double-counting overlay tunnels
+        # (tailscale0, wg*) and container bridges whose packets also traverse
+        # the physical NIC.
+        out = {}
+        try:
+            with open("/proc/net/dev") as f:
+                for line in f:
+                    if ":" not in line:
+                        continue
+                    name, _, rest = line.partition(":")
+                    p = rest.split()
+                    if len(p) >= 9:
+                        out[name.strip()] = (int(p[0]), int(p[8]))
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def net_wireless():
+        # Passive Wi-Fi link quality (0..70 on nl80211/cfg80211) and RSSI dBm
+        # straight from the kernel, without shelling out to iw.
+        out = {}
+        try:
+            with open("/proc/net/wireless") as f:
+                for line in f:
+                    if ":" not in line:
+                        continue
+                    name, _, rest = line.partition(":")
+                    p = rest.split()
+                    if len(p) >= 3:
+                        link = float(p[1].rstrip("."))
+                        rssi = float(p[2].rstrip("."))
+                        out[name.strip()] = (
+                            round(clamp(link / 70.0, 0.0, 1.0) * 100),
+                            round(rssi),
+                        )
+        except (OSError, ValueError):
+            pass
+        return out
+
+    def net_default_iface():
+        best = None
+        try:
+            with open("/proc/net/route") as f:
+                for line in f:
+                    p = line.split()
+                    if len(p) < 8 or p[1] != "00000000":
+                        continue
+                    if not (int(p[3], 16) & 0x1):
+                        continue
+                    metric = int(p[6])
+                    if best is None or metric < best[0]:
+                        best = (metric, p[0])
+        except (OSError, ValueError):
+            pass
+        if best:
+            return best[1]
+        for d in sorted(glob.glob("/sys/class/net/*")):
+            name = os.path.basename(d)
+            if not os.path.exists(d + "/device"):
+                continue
+            if read(d + "/operstate") == "up":
+                return name
+        return None
+
+    def net_vpn():
+        for d in sorted(glob.glob("/sys/class/net/*")):
+            name = os.path.basename(d)
+            if not name.startswith(("tailscale", "wg", "tun", "mullvad", "proton")):
+                continue
+            try:
+                flags = int(read(d + "/flags") or "0", 16)
+            except ValueError:
+                flags = 0
+            if not (flags & 0x1):
+                continue
+            if read_int(d + "/carrier") == 0:
+                continue
+            if name.startswith("tailscale"):
+                return "Tailscale"
+            if name.startswith("wg"):
+                return "WireGuard"
+            return name
+        return None
+
+    def net_sample(prev, cur, dt):
+        ifc = net_default_iface()
+        vpn = net_vpn()
+        if not ifc:
+            return {
+                "iface": None,
+                "kind": None,
+                "up": False,
+                "signal_pct": None,
+                "rssi_dbm": None,
+                "link_mbps": None,
+                "vpn": vpn,
+                "rx_bps": None,
+                "tx_bps": None,
+                "rx_total": None,
+                "tx_total": None,
+            }
+        sysd = "/sys/class/net/" + ifc
+        real = os.path.realpath(sysd)
+        is_wifi = os.path.isdir(sysd + "/wireless") or os.path.isdir(sysd + "/phy80211")
+        kind = "Wi-Fi" if is_wifi else ("USB" if "/usb" in real else "Ethernet")
+        wl = net_wireless().get(ifc) if is_wifi else None
+        spd = None if is_wifi else read_int(sysd + "/speed")
+        if spd is not None and spd <= 0:
+            spd = None
+        c = cur.get(ifc)
+        p = prev.get(ifc)
+        rx_bps = tx_bps = None
+        if dt > 0 and c is not None and p is not None:
+            rx_bps = round(max(0.0, (c[0] - p[0]) / dt))
+            tx_bps = round(max(0.0, (c[1] - p[1]) / dt))
+        return {
+            "iface": ifc,
+            "kind": kind,
+            "up": True,
+            "signal_pct": wl[0] if wl else None,
+            "rssi_dbm": wl[1] if wl else None,
+            "link_mbps": spd,
+            "vpn": vpn,
+            "rx_bps": rx_bps,
+            "tx_bps": tx_bps,
+            "rx_total": c[0] if c else None,
+            "tx_total": c[1] if c else None,
+        }
+
     metrics_lock = threading.Lock()
     metrics_wake = threading.Event()
     metrics_state = {"snapshot": {"ready": False}, "asked": 0.0}
@@ -930,12 +1288,15 @@ let
         prev_cpu = []
         prev_rapl = {}
         prev_procs = {}
+        prev_io = {}
+        prev_net = {}
         prev_at = 0.0
         prev_proc_at = 0.0
         prev_proc_busy = 0
         gpu = {"present": bool(NVIDIA_SMI)}
         gpu_pids = {}
         apps = []
+        disks_base = []
         bat_smooth = {}
         tick = 0
         while True:
@@ -945,9 +1306,9 @@ let
                 # Drop the baselines rather than keep them: by the time
                 # anyone asks again they would be minutes old, and a rate
                 # averaged over the pause is worse than no rate at all.
-                prev_cpu, prev_rapl, prev_procs = [], {}, {}
+                prev_cpu, prev_rapl, prev_procs, prev_io, prev_net = [], {}, {}, {}, {}
                 prev_at = prev_proc_at = 0.0
-                gpu_pids, apps, tick = {}, [], 0
+                gpu_pids, apps, disks_base, tick = {}, [], [], 0
                 bat_smooth = {}
                 with metrics_lock:
                     metrics_state["snapshot"] = {"ready": False}
@@ -958,6 +1319,8 @@ let
             now = time.monotonic()
             cpu = cpu_stat()
             energy = rapl_energy()
+            io = diskstats()
+            net = net_dev()
             dt = now - prev_at if prev_at else 0.0
 
             usage = None
@@ -1036,6 +1399,18 @@ let
                     rails.append({"key": "other", "label": "Screen, disk, rest",
                                   "watts": round(rest, 2)})
 
+            if tick % DISK_EVERY == 0:
+                disks_base = storage_disks()
+            storage = []
+            for d in disks_base:
+                dev = d["dev"]
+                p0, p1 = prev_io.get(dev), io.get(dev)
+                rb = wb = None
+                if dt > 0 and p0 is not None and p1 is not None:
+                    rb = round(max(0.0, (p1[0] - p0[0]) / dt))
+                    wb = round(max(0.0, (p1[1] - p0[1]) / dt))
+                storage.append(dict(d, temp=disk_temp(dev), read_bps=rb, write_bps=wb))
+
             snap = {
                 "ready": usage is not None,
                 "cpu": {
@@ -1055,11 +1430,13 @@ let
                     "rails": rails,
                 },
                 "apps": apps,
+                "storage": storage,
+                "net": net_sample(prev_net, net, dt),
             }
             with metrics_lock:
                 metrics_state["snapshot"] = snap
 
-            prev_cpu, prev_rapl, prev_at = cpu, energy, now
+            prev_cpu, prev_rapl, prev_io, prev_net, prev_at = cpu, energy, io, net, now
             tick += 1
             time.sleep(SAMPLE)
 
@@ -1318,7 +1695,11 @@ in
   systemd.tmpfiles.rules = [
     "z /sys/class/powercap/intel-rapl:*/energy_uj 0440 root video -"
   ] ++ lib.optional (dgpuAddress != null)
-    "z /sys/bus/pci/devices/${dgpuAddress}/power/control 0664 root video -";
+    "z /sys/bus/pci/devices/${dgpuAddress}/power/control 0664 root video -"
+  ++ lib.concatMap (u: [
+    "d /run/media/${u} 0750 root root -"
+    "a+ /run/media/${u} - - - - u:${u}:rx,g:video:rx"
+  ]) normalUsers;
 
   # The boot default for the dGPU's power control (see dgpuBootMode). It has
   # to run AFTER the driver binds, because NixOS's own udev rule writes "auto"
@@ -1366,7 +1747,9 @@ in
     serviceConfig = {
       ExecStart = "${pkgs.python3}/bin/python3 ${server}";
       DynamicUser = true;
-      SupplementaryGroups = "video";
+      # "users" lets statvfs reach udisks2 NTFS mounts (gid=100, dmask=027 in
+      # automount.nix) once tmpfiles grants group-video traverse on /run/media/<u>.
+      SupplementaryGroups = [ "video" "users" ];
       Restart = "on-failure";
       RestartSec = 5;
       NoNewPrivileges = true;

@@ -62,6 +62,7 @@
   capture = import ./capture.nix args;
   display = import ./display-power.nix args;
   outputHeal = import ./output-heal.nix args;
+  sharedWorkspace = import ./shared-workspace.nix args;
   lightDark = import ./light-dark.nix (args // { inherit (video) videoFrame; });
   video = import ./video-wallpaper.nix args;
   barIslands = import ./bar-islands.nix args;
@@ -84,6 +85,7 @@
       capture
       display
       outputHeal
+      sharedWorkspace
       lightDark
       video
       barIslands

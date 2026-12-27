@@ -76,10 +76,12 @@ export function RemoteDeskCard({ accent, onError }: RemoteDeskCardProps) {
 
   return (
     <section className="card rd-card">
-      <h2>Remote Desk</h2>
-      <div className="rd-row">
-        <span className={`pill${d.tone === "ok" ? " is-ok" : d.tone === "warn" ? " is-warn" : ""}`}>{d.label}</span>
-        {rd.locked ? <span className="pill">locked by NixOS</span> : null}
+      <div className="rd-head">
+        <h2>Remote Desk</h2>
+        <div className="rd-pills">
+          <span className={`pill${d.tone === "ok" ? " is-ok" : d.tone === "warn" ? " is-warn" : ""}`}>{d.label}</span>
+          {rd.locked ? <span className="pill">locked by NixOS</span> : null}
+        </div>
       </div>
       <div className={busy || rd.locked ? "rd-switch is-disabled" : "rd-switch"}>
         <Segmented<"off" | "on">

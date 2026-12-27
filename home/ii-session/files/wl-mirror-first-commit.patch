@@ -1,0 +1,18 @@
+wlm_mirror_init() asks for a frame callback but never commits the surface, and
+the request is only applied by a commit. The capture loop therefore starts only
+if the compositor happens to send another configure afterwards. A window that
+can never be focused and is sized before the mirror is set up gets none, and
+stays black.
+
+--- a/src/mirror.c
++++ b/src/mirror.c
+@@ -86,6 +86,9 @@
+     // add frame callback listener
+     ctx->mirror.frame_callback = wl_surface_frame(ctx->wl.surface);
+     wl_callback_add_listener(ctx->mirror.frame_callback, &frame_callback_listener, (void *)ctx);
++
++    // a frame request only takes effect on the next commit
++    wl_surface_commit(ctx->wl.surface);
+ }
+ 
+ // --- auto backend handler

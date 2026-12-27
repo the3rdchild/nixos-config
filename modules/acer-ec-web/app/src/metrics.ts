@@ -111,6 +111,49 @@ export interface AppRow {
   gpu: number | null;
 }
 
+export interface StorageVolume {
+  dev: string;
+  mount: string;
+  label: string | null;
+  fstype: string;
+  total: number;
+  used: number;
+  avail: number;
+  /** 0–1 share matching POSIX df: used / (used + avail). */
+  usage: number;
+}
+
+export interface StorageDisk {
+  dev: string;
+  model: string | null;
+  bus: string;
+  size: number;
+  /** Passive sysfs hwmon temperature in °C, when the driver exposes one. */
+  temp: number | null;
+  /** Bytes/s over the last sample window, null on the first sample. */
+  read_bps: number | null;
+  write_bps: number | null;
+  volumes: StorageVolume[];
+}
+
+export interface NetInfo {
+  iface: string | null;
+  kind: string | null;
+  up: boolean;
+  /** 0–100 Wi-Fi link quality from /proc/net/wireless, null on wired. */
+  signal_pct: number | null;
+  /** Wi-Fi RSSI in dBm (e.g. -50), null on wired. */
+  rssi_dbm: number | null;
+  /** Wired negotiated speed in Mbps, null on Wi-Fi. */
+  link_mbps: number | null;
+  /** Active tunnel interface label ("Tailscale", "WireGuard"…), or null. */
+  vpn: string | null;
+  rx_bps: number | null;
+  tx_bps: number | null;
+  rx_total: number | null;
+  tx_total: number | null;
+}
+
 export interface Metrics {
   /** False until the sampler has two readings to difference. */
   ready: boolean;
@@ -120,6 +163,8 @@ export interface Metrics {
   dgpu?: Dgpu;
   power?: Power;
   apps?: AppRow[];
+  storage?: StorageDisk[];
+  net?: NetInfo;
 }
 
 export const getMetrics = () => api<Metrics>("/api/metrics");
@@ -134,6 +179,12 @@ export function fmtBytes(n: number | null | undefined): string {
     i += 1;
   }
   return `${v.toFixed(i === 0 || v >= 100 ? 0 : 1)} ${units[i]}`;
+}
+
+export function fmtRate(bps: number | null | undefined): string {
+  if (bps == null) return "—";
+  if (bps < 512) return "0 B/s";
+  return `${fmtBytes(bps)}/s`;
 }
 
 export function fmtWatts(w: number | null | undefined): string {

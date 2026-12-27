@@ -16,9 +16,11 @@ import { RemoteDeskCard } from "./components/RemoteDeskCard";
 import { BatteryCard } from "./components/BatteryCard";
 import { FanRotor } from "./components/FanRotor";
 import { KeyboardPreview } from "./components/KeyboardPreview";
+import { NetworkCard } from "./components/NetworkCard";
 import { PaletteEditor } from "./components/PaletteEditor";
 import { Segmented } from "./components/Segmented";
 import { Sparkline } from "./components/Sparkline";
+import { StorageCard } from "./components/StorageCard";
 import { SystemCard } from "./components/SystemCard";
 
 const THEME_LABELS: Record<ThemeMode, string> = {
@@ -46,6 +48,7 @@ const METRICS_EVERY = 2;
 /** ~3 minutes of history at POLL_MS / at the metrics cadence. */
 const HISTORY = 180;
 const CPU_HISTORY = 90;
+const NET_HISTORY = 60;
 
 const DEFAULT_EFFECT: Effect = {
   mode: "static",
@@ -67,6 +70,8 @@ export default function App() {
   const [history, setHistory] = useState<number[]>([]);
   const [cpuHistory, setCpuHistory] = useState<number[]>([]);
   const [rateHistory, setRateHistory] = useState<number[]>([]);
+  const [rxHistory, setRxHistory] = useState<number[]>([]);
+  const [txHistory, setTxHistory] = useState<number[]>([]);
 
   // Local copies of the controls. Polling refreshes them from the server,
   // except while a control is being held (focused) or was touched in the
@@ -173,6 +178,10 @@ export default function App() {
     const bat = m.power?.battery;
     if (bat) {
       setRateHistory((h) => [...h, bat.rate_w ?? 0].slice(-HISTORY));
+    }
+    if (m.net?.rx_bps != null && m.net?.tx_bps != null) {
+      setRxHistory((h) => [...h, m.net?.rx_bps as number].slice(-NET_HISTORY));
+      setTxHistory((h) => [...h, m.net?.tx_bps as number].slice(-NET_HISTORY));
     }
   }, []);
 
@@ -495,8 +504,18 @@ export default function App() {
 
         <div className="col">
           <BatteryCard battery={bat} rateHistory={rateHistory} accent={accent} />
-          <RemoteDeskCard accent={accent} onError={fail} />
           <AppsCard apps={metrics?.apps} ready={!!metrics?.ready} accent={accent} />
+        </div>
+
+        <div className="col">
+          <RemoteDeskCard accent={accent} onError={fail} />
+          <StorageCard disks={metrics?.storage} ready={!!metrics?.ready} accent={accent} />
+          <NetworkCard
+            net={metrics?.net}
+            rxHistory={rxHistory}
+            txHistory={txHistory}
+            accent={accent}
+          />
         </div>
       </div>
 
