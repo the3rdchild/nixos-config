@@ -16,6 +16,7 @@
     ./qt.nix
     ./vscode.nix
     ./app-limits.nix
+    ./agent-deck.nix
   ];
 
   home = {
